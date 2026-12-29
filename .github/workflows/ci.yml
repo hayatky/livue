@@ -37,8 +37,8 @@ jobs:
           curl -fsS --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:18080/api/channels | jq -e 'length == 2'
           curl -fsS http://127.0.0.1:18080/ | grep -F "<title>Livue</title>"
           url=http://127.0.0.1:18080/api/sessions
-          id=$(curl -fsS -H 'Content-Type: application/json' -d '{"serviceId":1}' "$url" | jq -er .id)
+          id=$(curl -fsS -H 'Origin: http://127.0.0.1:18080' -H 'Content-Type: application/json' -d '{"serviceId":1}' "$url" | jq -er .id)
           curl -fsS "$url/$id?wait=ready" | jq -e '.state == "ready"'
-          curl -fsS -X DELETE "$url/$id"
+          curl -fsS -X DELETE -H 'Origin: http://127.0.0.1:18080' "$url/$id"
       - if: always()
         run: docker compose down

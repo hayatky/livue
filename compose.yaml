@@ -6,13 +6,19 @@ services:
     environment:
       MTX_WEBRTCLOCALUDPADDRESS: ":${LIVUE_WEBRTC_PORT:-8189}"
     ports:
-      - "127.0.0.1:${LIVUE_HTTP_PORT:-18080}:8080"
-      - "127.0.0.1:${LIVUE_WEBRTC_PORT:-8189}:${LIVUE_WEBRTC_PORT:-8189}/udp"
+      - host_ip: "${LIVUE_BIND_IP:-0.0.0.0}"
+        published: "${LIVUE_HTTP_PORT:-18080}"
+        target: 8080
+      - host_ip: "${LIVUE_BIND_IP:-0.0.0.0}"
+        published: "${LIVUE_WEBRTC_PORT:-8189}"
+        target: ${LIVUE_WEBRTC_PORT:-8189}
+        protocol: udp
   app:
     build: .
     network_mode: service:media
     init: true
     environment:
+      LIVUE_BIND_IP: "${LIVUE_BIND_IP:-0.0.0.0}"
       MIRAKURUN_URL: ${MIRAKURUN_URL:-}
       LIVUE_VIDEO_CODEC: ${LIVUE_VIDEO_CODEC:-h264}
       LIVUE_HTTP_PORT: "${LIVUE_HTTP_PORT:-18080}"

@@ -37,6 +37,7 @@ func TestEndpoints(t *testing.T) {
 }
 
 func TestSeparateEntrances(t *testing.T) {
+	t.Run("Shared", func(t *testing.T) { testSeparateEntrances(t, directHost, "") })
 	t.Run("Serve", func(t *testing.T) { testSeparateEntrances(t, serveHost, trusted) })
 	t.Run("HTTP", func(t *testing.T) { testSeparateEntrances(t, directHost, directOrigin) })
 }
@@ -49,6 +50,13 @@ func testSeparateEntrances(t *testing.T, host, origin string) {
 		host, origin, ip, base, loc string
 	}
 	routes := []route{{s.handler(), host, origin, tailIP, "", ""}, {s.entry(lanOrigin, lanIP), lanHost, lanOrigin, lanIP, "", ""}}
+	shared := origin == ""
+	if shared {
+		s.bindIP, s.lanIP, s.tailIP = "0.0.0.0", "", ""
+		routes[0].origin = directOrigin
+		routes[0].h = s.handler()
+		routes[1].h = routes[0].h
+	}
 	send := func(r route, method, path, body string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, "http://"+r.host+path, strings.NewReader(body))
 		req.Header.Set("Origin", r.origin)
@@ -73,12 +81,19 @@ func testSeparateEntrances(t *testing.T, host, origin string) {
 			code = 204
 		}
 		body := "v=0\r\na=candidate:1 1 udp 99 " + tailIP + " 8189 typ host\r\na=candidate:2 1 udp 98 " + lanIP + " 8189 typ host\r\na=end-of-candidates\r\n"
+		if shared {
+			body = "v=0\r\na=candidate:1 1 udp 99 127.0.0.1 8189 typ host\r\na=end-of-candidates\r\n"
+		}
 		return &http.Response{StatusCode: code, Header: http.Header{"Location": []string{r.URL.Path + "/" + r.URL.Query().Get("owner")}}, Request: r, Body: io.NopCloser(strings.NewReader(body))}, nil
 	})
 	var first *stream
 	for i, r := range routes {
 		other := routes[1-i]
-		for _, bad := range []route{{h: r.h, host: r.host, origin: other.origin}, {h: r.h, host: other.host, origin: r.origin}, {h: r.h, host: other.host, origin: other.origin}} {
+		badRoutes := []route{{h: r.h, host: r.host, origin: other.origin}, {h: r.h, host: other.host, origin: r.origin}}
+		if !shared {
+			badRoutes = append(badRoutes, route{h: r.h, host: other.host, origin: other.origin})
+		}
+		for _, bad := range badRoutes {
 			if send(bad, "GET", "/api/channels", "").Code != 403 {
 				t.Fatal("accepted mismatched entrance")
 			}
@@ -141,5 +156,62 @@ func TestConfiguredPorts(t *testing.T) {
 	got := string(filterCandidates(answer, lanIP, "9190"))
 	if !strings.Contains(got, " 9190 ") || strings.Contains(got, " 8189 ") {
 		t.Fatal(got)
+	}
+}
+
+func TestDirectHTTP(t *testing.T) {
+	s := testServer(t)
+	s.bindIP = "0.0.0.0"
+	h := s.handler()
+	for _, host := range []string{"localhost:18080", "127.0.0.1:18080", lanHost, directHost} {
+		r := httptest.NewRequest("GET", "http://"+host+"/api/channels", nil)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != 200 {
+			t.Fatalf("%s: %d", host, w.Code)
+		}
+	}
+	for _, tc := range []struct{ host, origin, site string }{
+		{"example.org:18080", "http://example.org:18080", ""},
+		{"8.8.8.8:18080", "http://8.8.8.8:18080", ""},
+		{"0.0.0.0:18080", "http://0.0.0.0:18080", ""},
+		{"localhost:8080", "http://localhost:8080", ""},
+		{lanHost, directOrigin, ""}, {lanHost, "", ""}, {lanHost, "null", ""},
+		{lanHost, lanOrigin, "cross-site"},
+	} {
+		r := httptest.NewRequest("POST", "http://"+tc.host+"/api/sessions", nil)
+		if tc.origin != "" {
+			r.Header.Set("Origin", tc.origin)
+		}
+		r.Header.Set("Sec-Fetch-Site", tc.site)
+		r.Header.Set("X-Forwarded-Host", lanHost)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != 403 {
+			t.Errorf("accepted %+v: %d", tc, w.Code)
+		}
+	}
+	for _, ip := range []string{"127.0.0.1", lanIP, tailIP} {
+		s.bindIP = ip
+		if !s.validEndpoints() || s.directIP(ip+":18080") != ip || (ip != lanIP && s.directIP(lanHost) != "") {
+			t.Errorf("bind %s", ip)
+		}
+	}
+	for _, ip := range []string{"localhost", "::", "8.8.8.8", "127.0.0.1:1234"} {
+		s.bindIP = ip
+		if s.validEndpoints() {
+			t.Errorf("invalid bind %s", ip)
+		}
+	}
+}
+
+func TestDirectCandidates(t *testing.T) {
+	in := []byte("v=0\r\na=candidate:1 1 udp 99 127.0.0.1 9190 typ host generation 0\r\na=candidate:2 1 udp 98 ::1 9190 typ host\r\na=end-of-candidates\r\n")
+	want := "v=0\r\na=candidate:1 1 udp 99 " + tailIP + " 9190 typ host generation 0\r\na=end-of-candidates\r\n"
+	if got := string(directCandidates(in, tailIP, "9190")); got != want {
+		t.Errorf("got %q", got)
+	}
+	if string(directCandidates(in, "127.0.0.1", "9190")) != string(in) || directCandidates(in, lanIP, "8189") != nil {
+		t.Fatal("wrong local candidate or port")
 	}
 }

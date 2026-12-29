@@ -34,9 +34,9 @@ flowchart LR
 
 | 役割 | コンテナ内アドレス | ホスト公開ポート（既定） | 備考 |
 | --- | --- | --- | --- |
-| 画面・API（ローカル / Tailscale） | `:8080` | `127.0.0.1:18080`（TCP） | LAN のみ構成では起動しない |
+| 画面・API（標準） | `:8080` | `0.0.0.0:18080`（TCP） | `LIVUE_BIND_IP` で待ち受け先を制限可能 |
 | 画面・API（LAN 専用） | `:8081` | `${LIVUE_LAN_IP}:18080`（TCP） | `LIVUE_LAN_IP` 指定時のみ起動 |
-| WebRTC メディア | `:${LIVUE_WEBRTC_PORT}` | `8189`（UDP） | MediaMTX が直接送受信 |
+| WebRTC メディア | `:${LIVUE_WEBRTC_PORT}` | `8189`（UDP） | 画面と同じ IPv4 アドレスで公開。MediaMTX が直接送受信 |
 | MediaMTX RTSP 入力 | `127.0.0.1:8554` | 非公開 | FFmpeg から TCP で送信（`mediamtx.yml`） |
 | MediaMTX WHEP | `127.0.0.1:8889` | 非公開 | Go サーバーがプロキシ中継 |
 | MediaMTX Control API | `127.0.0.1:9997` | 非公開 | 配信準備の確認と切断に使用 |
@@ -99,7 +99,7 @@ sequenceDiagram
 | --- | --- |
 | `main.go` | HTTP ルーティング、視聴セッション管理、FFmpeg 起動と MediaMTX 準備待機、アイドル停止、グレースフルシャットダウン |
 | `source.go` | Mirakurun / mirakc との通信（局一覧・EPG・チューナー空き確認）、テスト映像生成、FFmpeg コマンド組み立て、解像度・推奨ビットレート定義 |
-| `whep.go` | MediaMTX の WHEP エンドポイント中継、LAN / Tailscale 別の SDP ICE 候補フィルタリング（`filterCandidates`） |
+| `whep.go` | MediaMTX の WHEP エンドポイント中継、接続先に応じた ICE 候補の選択と書き換え |
 | `cleanup.go` | WebRTC ピアの確実な切断（WHEP `DELETE` リトライ、失敗時の MediaMTX Control API 照合と `kick`、バックオフ付き再試行） |
 | `origin.go` | `Host` / `Origin` / `Sec-Fetch-Site` によるアクセス制限、起動時エンドポイント設定の検証、ホスト別のセッション名前空間分離（`scoped`） |
 
@@ -138,7 +138,7 @@ fork して機能を追加・変更したい場合、まず確認すべき箇所
 | **配信のアイドル保持時間・セッション期限の変更** | `cmd/livue/main.go`（`create()`, `inspect()`, `detach()`）、`ui/src/player.js`（`heartbeat` 間隔） | 既定は生存通知 10 秒間隔、セッション期限 30 秒、アイドル保持 10 秒です |
 | **UI レイアウト・操作バー・番組表表示の改善** | `ui/src/App.vue`、`ui/src/components/*.vue`、`ui/input.css` | 変更後は `npm --prefix ui run build` で `ui/dist/` を更新します |
 | **選局時間の計測や自動再接続の調整** | `ui/src/usePlayback.js`、`ui/src/player.js` | `usePlayback.js` は `livue-select-to-frame` などの Performance Measure を記録しており、ブラウザの開発者ツールから選局時間を測定できます |
-| **Tailscale 用ポートのカスタマイズ対応** | `scripts/tailnet.py`、`scripts/test_tailnet.py` | 現在は `18080` / `8189` がスクリプト内に固定されています |
+| **生成する Compose 設定のポート変更** | `scripts/tailnet.py`、`scripts/test_tailnet.py` | 現在は `18080` / `8189` がスクリプト内に固定されています |
 
 ## HTTP API の概要
 
@@ -160,7 +160,7 @@ Go サーバーが公開する API は次のとおりです。すべてのレス
 Livue には、ログイン機能を持たないまま安全かつ安定して動かすための不変条件があります。改修時は次の点を壊さないよう注意してください。
 
 - **オリジンとホストの厳格な検証（`origin.go`）**: 認証がないため、別サイトからの CSRF や DNS Rebinding を防ぐ目的で `Sec-Fetch-Site: cross-site` を拒否し、`Host` と `Origin` を許可されたアドレスに厳密一致させています。プロキシ配下に置く場合も、転送ヘッダー（`X-Forwarded-*`）を無条件に信頼しない設計です。
-- **LAN と Tailscale 間のセッション分離（`scoped()`）**: LAN と Tailscale を併用するとき、公開セッション ID に内部プレフィックスを含めず、サーバー側で `r.Host` 単位に名前空間を分けています。また `filterCandidates()` により、各リスナーにはその経路に対応する UDP 候補だけを返します。
+- **LAN と Tailscale 間のセッション分離（`scoped()`）**: LAN と Tailscale を併用するとき、公開セッション ID に内部プレフィックスを含めず、サーバー側で `r.Host` 単位に名前空間を分けています。標準構成では `directIP()` が `Host` のアドレスと公開ポートを検証し、`directCandidates()` が MediaMTX の `127.0.0.1` の UDP 候補をその接続先に書き換えます。`localhost` にはループバック候補を返します。従来の固定アドレス構成では `filterCandidates()` が各経路の候補だけを返します。
 - **選局と所有権の直列化**: サーバー側は `server.change` ロックで旧 FFmpeg の完全終了を待ってから新エンコーダを起動し（チューナー競合を防止）、フロントエンド側は `player.js` の `ownership` キューで遅延応答によるセッションリークを防いでいます。
 - **WebRTC 切断の確実な後始末（`cleanup.go`）**: WHEP の `DELETE` が一時的に失敗した場合でも、MediaMTX のセッション一覧から付与した `owner` クエリと配信世代（`generation`）で対象ピアを特定して `kick` し、失敗時はバックオフ付きで再試行します。
 - **配布ファイル一覧の同期（`scripts/release.py`）**: ソース配布 ZIP は `scripts/release.py` 内の `FILES` に列挙されたファイルのみ収録します。新しいソースファイルやドキュメントを追加した場合は、`FILES` の更新もあわせて行ってください。

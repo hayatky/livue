@@ -23,8 +23,6 @@ git clone https://github.com/hayatky/livue.git
 cd livue
 ```
 
-外出先からも視聴する場合は、ここから [Tailscale の設定手順](docs/lan.md) に進んでください。
-
 ### 2. `.env` を作成して受信サーバーを指定する
 
 ```sh
@@ -39,45 +37,30 @@ MIRAKURUN_URL=http://192.168.1.10:40772
 
 URL の末尾に `/api` や `/` は付けません。受信サーバーと Livue を同じ端末で動かす場合も、`localhost` はコンテナ自身を指すため、端末の LAN 側の IP アドレスを指定してください。
 
-### 3. 起動してブラウザで開く
+### 3. Livue を起動する
 
-**別の端末からも視聴する場合**は、下のコマンドの代わりに [自宅の LAN で視聴する](#自宅の-lan-で視聴する) の手順で起動してください。
-
-Livue を起動した端末だけで視聴する場合は、次のコマンドを実行します。
+> [!WARNING]
+> Livue にはログイン機能がありません。標準ではすべての IPv4 インターフェースで待ち受けます。接続できる人は誰でも視聴・選局できるため、インターネットには直接公開しないでください。
+>
+> この端末だけで使う場合は、起動前に `.env` で `LIVUE_BIND_IP=127.0.0.1` を指定してください。[旧構成からの移行](docs/lan.md#旧構成からの移行)も参照してください。
 
 ```sh
 docker compose up -d
 ```
 
-ブラウザで [http://127.0.0.1:18080/](http://127.0.0.1:18080/) を開きます。停止するには `docker compose down` を実行します。
+### 4. ブラウザで開く
 
-## 自宅の LAN で視聴する
+自宅の LAN でも Tailscale でも、起動方法は同じです。視聴する端末から **Livue を動かしている端末**のアドレスを開きます。
 
-> [!WARNING]
-> Livue にはログイン機能がありません。接続できる人は誰でも視聴や選局ができます。信頼できる LAN 内でのみ使用し、インターネットにポートを公開しないでください。
+| 接続方法 | URL の例 |
+| --- | --- |
+| Livue を起動した端末で見る | [http://localhost:18080/](http://localhost:18080/) |
+| 同じ LAN 内の別の端末から見る | `http://192.168.1.20:18080/` |
+| Tailscale 経由で見る | `http://100.90.80.70:18080/` |
 
-すでに `docker compose up -d` で起動している場合は、`docker compose down` で停止します。
+IP アドレスは実際の値に置き換えてください。Tailscale を使う場合は、両方の端末を同じ Tailnet に接続し、Livue 側の `tailscale ip -4` で表示される IPv4 アドレスを使います。
 
-`.env` の `LIVUE_LAN_IP` に、Livue を動かす端末のプライベート IPv4 アドレスを設定します。次の例では、`192.168.1.10` で地デジを受信し、`192.168.1.20` で Livue を動かします。
-
-```dotenv
-MIRAKURUN_URL=http://192.168.1.10:40772
-LIVUE_LAN_IP=192.168.1.20
-```
-
-LAN 用の設定を追加して起動します。
-
-```sh
-docker compose -f compose.yaml -f compose.lan.yaml up -d
-```
-
-同じ LAN に接続した端末のブラウザで `http://192.168.1.20:18080/` を開きます。`192.168.1.20` は `LIVUE_LAN_IP` に設定したアドレスに置き換えてください。Livue を起動した端末でも、この URL を使います。
-
-停止するときは次のコマンドを実行します。
-
-```sh
-docker compose -f compose.yaml -f compose.lan.yaml down
-```
+Livue を停止するには、起動したディレクトリで `docker compose down` を実行します。
 
 ## 視聴方法
 
@@ -125,12 +108,12 @@ docker compose -f compose.yaml -f compose.lan.yaml down
 
 `.env` を編集したら、起動時と同じコマンドを再度実行してください。待ち受けアドレスやポートを変更する場合は、変更前に Livue を停止します。シェルで設定した環境変数は `.env` より優先されます。
 
-[Tailscale を使う場合](docs/lan.md) は `.env` を読み込まないため、`scripts/tailnet.py` の引数で設定します。
+`LIVUE_BIND_IP` に LAN または Tailscale の IPv4 アドレスを指定すると、そのアドレスだけで待ち受けます。[接続先の制限と Tailscale Serve の設定](docs/lan.md)も参照してください。
 
 | 環境変数 | 既定値 | 用途 |
 | --- | --- | --- |
 | `MIRAKURUN_URL` | 空 | 空ならテスト映像モード。実放送では受信サーバーの URL（末尾の `/api` や `/` は不要） |
-| `LIVUE_LAN_IP` | 空 | `compose.lan.yaml` 使用時のみ必須。ホストに割り当てられたプライベート IPv4 アドレス |
+| `LIVUE_BIND_IP` | `0.0.0.0` | 画面と映像の待ち受け先。端末内に限定する場合は `127.0.0.1` |
 | `LIVUE_HTTP_PORT` | `18080` | 画面・API の待ち受け TCP ポート（`1024`〜`65535`） |
 | `LIVUE_WEBRTC_PORT` | `8189` | 映像・音声の待ち受け UDP ポート（`1024`〜`65535`） |
 | `LIVUE_VIDEO_CODEC` | `h264` | ブラウザに保存済み設定がない場合の初期コーデック（`h264` / `h265` / `av1`） |
@@ -148,7 +131,7 @@ docker compose -f compose.yaml -f compose.lan.yaml down
 ### 映像が出ない、再生が途切れる
 
 - 録画などで地デジ用のチューナーがすべて使用中になっていないか確認してください。
-- LAN 経由で視聴する場合は、`LIVUE_LAN_IP` とファイアウォールの設定を確認してください。標準では画面の表示に TCP 18080、映像と音声の配信に UDP 8189 を使います。
+- 別の端末から見る場合は、接続先の IPv4 アドレス、`LIVUE_BIND_IP`、ファイアウォールの設定を確認してください。画面には TCP 18080、映像と音声には UDP 8189 を使います。Tailscale のアクセス制御でも両方の通信を許可してください。
 - 映像が途切れる場合は、再生設定を H.264・540p に下げてみてください。Livue は CPU で映像を変換するため、サーバーの負荷も確認してください。
 - Livue を起動した端末の Safari で映像が出ない場合は、IPv6 でも映像を受信できるように次のコマンドで起動してみてください。
 
@@ -161,8 +144,6 @@ docker compose -f compose.yaml -f compose.ipv6.yaml up -d
 ```sh
 docker compose logs --tail 50 app media
 ```
-
-LAN 用の設定で起動した場合は `docker compose -f compose.yaml -f compose.lan.yaml logs --tail 50 app media` を実行します。
 
 ## チューナーなしで試す
 
@@ -184,7 +165,7 @@ MIRAKURUN_URL='' docker compose up -d
 
 | ドキュメント | 内容 |
 | --- | --- |
-| [LAN と Tailscale で視聴する](docs/lan.md) | Tailscale 単体・LAN 併用・Tailscale Serve（HTTPS）の設定手順 |
+| [LAN と Tailscale で視聴する](docs/lan.md) | 接続先の制限、旧構成からの移行、Tailscale Serve（HTTPS）の設定 |
 | [動作確認と性能測定](docs/compatibility.md) | 検証済み環境、Mirakurun / mirakc 間の API 差異への対応、選局時間の実測値 |
 | [アーキテクチャと改造ガイド](docs/architecture.md) | システム構成、データフロー、HTTP API・セッション設計、fork 向けの変更箇所案内 |
 | [開発と不具合報告](CONTRIBUTING.md) | ローカル開発・テスト手順、不具合報告のしかた、ソース配布物の作成方法 |

@@ -45,7 +45,11 @@ func (s *server) whep(w http.ResponseWriter, r *http.Request, candidate string) 
 	p := &peer{resource: loc.Path, generation: f.path, query: query}
 	answer, err := io.ReadAll(io.LimitReader(res.Body, 65537))
 	if candidate != "" && err == nil && len(answer) <= 65536 {
-		answer = filterCandidates(answer, candidate, s.webrtcPort)
+		if s.bindIP != "" {
+			answer = directCandidates(answer, candidate, s.webrtcPort)
+		} else {
+			answer = filterCandidates(answer, candidate, s.webrtcPort)
+		}
 		if answer == nil {
 			p.close()
 			w.WriteHeader(502)
@@ -90,15 +94,34 @@ func (s *server) disconnect(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(204)
 }
 
-// MediaMTX advertises both addresses on the shared publisher. Return
-// only the UDP host candidates belonging to this HTTP listener.
+// Docker forwards the published UDP port to MediaMTX. Its loopback ICE
+// candidate is the template for the validated address used by the browser.
+func directCandidates(answer []byte, ip, port string) []byte {
+	return selectCandidates(answer, "127.0.0.1", ip, port)
+}
+
 func filterCandidates(answer []byte, ip, port string) []byte {
+	return selectCandidates(answer, ip, ip, port)
+}
+
+func selectCandidates(answer []byte, source, target, port string) []byte {
 	var out bytes.Buffer
 	found := false
 	for _, line := range bytes.SplitAfter(answer, []byte("\n")) {
 		if bytes.HasPrefix(line, []byte("a=candidate:")) {
 			fields := bytes.Fields(line)
-			if len(fields) < 8 || !bytes.EqualFold(fields[2], []byte("udp")) || string(fields[4]) != ip || string(fields[5]) != port || string(fields[6]) != "typ" || string(fields[7]) != "host" {
+			if len(fields) < 8 || !bytes.EqualFold(fields[2], []byte("udp")) || string(fields[5]) != port || string(fields[6]) != "typ" || string(fields[7]) != "host" {
+				continue
+			}
+			switch {
+			case string(fields[4]) == source:
+				if source != target {
+					fields[4] = []byte(target)
+					line = append(bytes.Join(fields, []byte(" ")), '\r', '\n')
+				}
+			case source == "127.0.0.1" && target == source && string(fields[4]) == "::1":
+				// Optional compose.ipv6.yaml loopback candidate.
+			default:
 				continue
 			}
 			found = true

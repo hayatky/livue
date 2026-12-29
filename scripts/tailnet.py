@@ -93,6 +93,7 @@ def render(ip=None, origin=None, source="", lan=None, codec="h264"):
     if lan:
         ports += [f"{lan}:18080:8081", f"{lan}:8189:8189/udp"]
     hosts = ",".join(filter(None, [ip, lan]))
+    settings = "\n      ".join(f"{k}: {json.dumps(v)}" for k, v in app_environment(ip, origin, lan).items())
     override = f"""
 services:
   media:
@@ -101,10 +102,12 @@ services:
       MTX_WEBRTCADDITIONALHOSTS: "{hosts}"
       MTX_WEBRTCIPSFROMINTERFACES: "no"
   app:
-    environment: {json.dumps(app_environment(ip, origin, lan))}
+    environment:
+      LIVUE_BIND_IP: !reset null
+      {settings}
 """
     env = {k: v for k, v in os.environ.items() if not k.startswith("COMPOSE_")}
-    env.update(MIRAKURUN_URL=source, LIVUE_VIDEO_CODEC=codec, LIVUE_HTTP_PORT="18080", LIVUE_WEBRTC_PORT="8189")
+    env.update(LIVUE_BIND_IP="127.0.0.1", MIRAKURUN_URL=source, LIVUE_VIDEO_CODEC=codec, LIVUE_HTTP_PORT="18080", LIVUE_WEBRTC_PORT="8189")
     result = subprocess.run(
         ["docker", "compose", "--env-file", os.devnull, "-p", "livue-tailnet",
          "-f", "compose.yaml", "-f", "-", "config", "--format", "json"],

@@ -18,7 +18,7 @@ Livue のローカル開発、テスト実行、fork しての改善、不具合
 本番と同じ環境で手早く変更を確認できます。
 
 ```sh
-MIRAKURUN_URL='' docker compose up -d --build
+LIVUE_BIND_IP=127.0.0.1 MIRAKURUN_URL='' docker compose up -d --build
 ```
 
 ブラウザで `http://127.0.0.1:18080/` を開いて動作を確認し、終了時は `docker compose down` で停止します。
@@ -70,9 +70,9 @@ docker compose -f compose.yaml -f compose.ipv6.yaml config -q
 - **API のスモークテスト（チューナーなし）**: Docker で起動した状態で、以下を実行すると局取得〜配信準備完了〜終了までをコマンドラインから確認できます（`jq` が必要です）。
   ```sh
   curl -fsS http://127.0.0.1:18080/api/channels | jq -e 'length == 2'
-  id=$(curl -fsS -H 'Content-Type: application/json' -d '{"serviceId":1}' http://127.0.0.1:18080/api/sessions | jq -er .id)
+  id=$(curl -fsS -H 'Origin: http://127.0.0.1:18080' -H 'Content-Type: application/json' -d '{"serviceId":1}' http://127.0.0.1:18080/api/sessions | jq -er .id)
   curl -fsS "http://127.0.0.1:18080/api/sessions/$id?wait=ready" | jq -e '.state == "ready"'
-  curl -fsS -X DELETE "http://127.0.0.1:18080/api/sessions/$id"
+  curl -fsS -X DELETE -H 'Origin: http://127.0.0.1:18080' "http://127.0.0.1:18080/api/sessions/$id"
   ```
 - 実放送（Mirakurun / mirakc）で確認した結果は、疑似入力（テスト映像）での確認結果と分けて記載してください。
 

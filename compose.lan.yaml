@@ -7,4 +7,5 @@ services:
       - "${LIVUE_LAN_IP:?}:${LIVUE_WEBRTC_PORT:-8189}:${LIVUE_WEBRTC_PORT:-8189}/udp"
   app:
     environment:
+      LIVUE_BIND_IP: !reset null
       LIVUE_LAN_IP: "${LIVUE_LAN_IP:?}"

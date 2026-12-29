@@ -35,7 +35,34 @@ func allowedRequest(r *http.Request, origin string) bool {
 	return len(values) == 1 && values[0] == origin
 }
 
+var tailnet = netip.MustParsePrefix("100.64.0.0/10")
+
+func directAddress(host string) bool {
+	ip, err := netip.ParseAddr(host)
+	return err == nil && ip.Is4() && (host == "127.0.0.1" || ip.IsPrivate() || tailnet.Contains(ip))
+}
+
+// Accept only literal local, LAN and Tailscale addresses on the published
+// port. Never use DNS names or forwarded headers to choose an ICE address.
+func (s *server) directIP(authority string) string {
+	host, ok := strings.CutSuffix(authority, ":"+s.httpPort)
+	if !ok {
+		return ""
+	}
+	if host == "localhost" {
+		host = "127.0.0.1"
+	}
+	if !directAddress(host) || (s.bindIP != "0.0.0.0" && s.bindIP != host) {
+		return ""
+	}
+	return host
+}
+
 func (s *server) validEndpoints() bool {
+	if s.bindIP != "" {
+		return s.lanIP == "" && s.tailIP == "" && s.origin == "" &&
+			(s.bindIP == "0.0.0.0" || directAddress(s.bindIP))
+	}
 	if s.origin != "" && !validOrigin(s.origin) &&
 		(s.tailIP == "" || s.origin != "http://"+s.tailIP+":"+s.httpPort) {
 		return false
@@ -50,13 +77,13 @@ func (s *server) validEndpoints() bool {
 		return s.lanIP == "" || s.origin == ""
 	}
 	ip, err := netip.ParseAddr(s.tailIP)
-	return s.origin != "" && err == nil && netip.MustParsePrefix("100.64.0.0/10").Contains(ip)
+	return s.origin != "" && err == nil && tailnet.Contains(ip)
 }
 
-// Only called after validating Host against the listener's fixed origin.
+// Only called after validating Host against the request origin.
 // The public session ID never contains the internal namespace.
 func (s *server) scoped(r *http.Request, key string) string {
-	if s.lanIP == "" {
+	if s.lanIP == "" && s.bindIP == "" {
 		return key
 	}
 	return r.Host + "|" + key

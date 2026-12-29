@@ -51,12 +51,12 @@ type operation struct {
 }
 
 type server struct {
-	httpPort, webrtcPort string
-	origin               string
-	lanIP, tailIP        string
-	source               source
-	defaultCodec         string
-	publish              func(context.Context, *stream)
+	httpPort, webrtcPort  string
+	origin                string
+	lanIP, tailIP, bindIP string
+	source                source
+	defaultCodec          string
+	publish               func(context.Context, *stream)
 	// Serialize changes of station, including waiting for the old encoder.
 	change    sync.Mutex
 	mu        sync.Mutex
@@ -443,11 +443,25 @@ func (s *server) entry(origin, candidate string) http.Handler {
 		}
 		w.WriteHeader(204)
 	})
-	mux.HandleFunc("POST /api/sessions/{id}/whep", func(w http.ResponseWriter, r *http.Request) { s.whep(w, r, candidate) })
+	mux.HandleFunc("POST /api/sessions/{id}/whep", func(w http.ResponseWriter, r *http.Request) {
+		ip := candidate
+		if s.bindIP != "" {
+			ip = s.directIP(r.Host)
+		}
+		s.whep(w, r, ip)
+	})
 	mux.HandleFunc("DELETE /api/sessions/{id}/whep/{peer}", s.disconnect)
 	mux.Handle("GET /", http.FileServer(http.Dir("ui/dist")))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !allowedRequest(r, origin) {
+		expected := origin
+		if s.bindIP != "" {
+			if s.directIP(r.Host) == "" {
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
+			expected = "http://" + r.Host
+		}
+		if !allowedRequest(r, expected) {
 			w.WriteHeader(403)
 			return
 		}
@@ -499,6 +513,7 @@ func main() {
 	}
 	s.httpPort = port("LIVUE_HTTP_PORT", s.httpPort)
 	s.webrtcPort = port("LIVUE_WEBRTC_PORT", s.webrtcPort)
+	s.bindIP = os.Getenv("LIVUE_BIND_IP")
 	s.origin = os.Getenv("LIVUE_ORIGIN")
 	s.lanIP = os.Getenv("LIVUE_LAN_IP")
 	s.tailIP = os.Getenv("LIVUE_TAILNET_IP")

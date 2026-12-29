@@ -93,6 +93,21 @@ class TailnetTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 tailnet.check(expanded, ip, origin, "", lan)
 
+    def test_standard_compose(self):
+        cmd = ["docker", "compose", "--env-file", os.devnull, "-f", "compose.yaml",
+               "config", "--format", "json"]
+        for bind in (None, "127.0.0.1", "192.168.1.20", IP):
+            env = dict(os.environ, LIVUE_HTTP_PORT="19180", LIVUE_WEBRTC_PORT="9189")
+            env.pop("LIVUE_BIND_IP", None)
+            if bind:
+                env["LIVUE_BIND_IP"] = bind
+            services = json.loads(subprocess.check_output(cmd, cwd=tailnet.ROOT, env=env))["services"]
+            address = bind or "0.0.0.0"
+            self.assertEqual(services["app"]["environment"]["LIVUE_BIND_IP"], address)
+            self.assertEqual({(p["host_ip"], p["protocol"], int(p["published"]), p["target"])
+                              for p in services["media"]["ports"]},
+                             {(address, "tcp", 19180, 8080), (address, "udp", 9189, 9189)})
+
     def test_lan_compose(self):
         cmd = ["docker", "compose", "--env-file", os.devnull, "-f", "compose.yaml",
                "-f", "compose.lan.yaml", "config", "--format", "json"]
@@ -106,6 +121,7 @@ class TailnetTest(unittest.TestCase):
                           for p in media["ports"]}, {(lan, "tcp", 19180, 8081), (lan, "udp", 9189, 9189)})
         self.assertEqual(media["environment"]["MTX_WEBRTCLOCALUDPADDRESS"], ":9189")
         self.assertEqual(media["environment"]["MTX_WEBRTCADDITIONALHOSTS"], lan)
+        self.assertNotIn("LIVUE_BIND_IP", model["services"]["app"]["environment"])
         self.assertEqual(model["services"]["app"]["environment"]["LIVUE_LAN_IP"], lan)
 
     def test_direct_http(self):

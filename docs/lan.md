@@ -1,26 +1,44 @@
 # LAN と Tailscale で視聴する
 
-自宅の LAN だけで視聴する場合は、[README の LAN 構成](../README.md#自宅の-lan-で視聴する) が手軽です。このページでは、外出先から Tailscale 経由で視聴する方法と、LAN 視聴を併用する方法を説明します。
+[README の手順](../README.md#セットアップ)で Livue を起動すると、LAN と Tailscale のどちらからも IPv4 アドレスで接続できます。標準の HTTP 接続には Python も追加の Compose ファイルも必要ありません。
 
-## 準備
+## 接続先を制限する
 
-1. サーバーに Docker Compose 2.24.4 以降と Python 3.9 以降を用意します（Python の追加パッケージは不要です）。
-2. サーバーと視聴端末を同じ Tailnet に接続します。
-3. 視聴端末からサーバーの Tailscale IPv4 アドレス宛てに、TCP `18080` と UDP `8189` の両方が到達できることを確認します。
-4. 別の構成で Livue を起動している場合は、先に対応する `down` コマンドで停止してください。また、生成する設定は Compose プロジェクト名 `livue-tailnet` を使うため、同名の別プロジェクトが稼働していないことを確認します。
+Livue はログイン不要です。信頼できないネットワークにも接続している場合は、起動前に `.env` で待ち受け先を制限してください。ルーターのポート転送や Tailscale Funnel でインターネットに公開しないでください。
 
-> [!WARNING]
-> **Livue にはログイン機能がありません。** 指定したアドレスへ接続できる端末はすべて視聴・選局できます。
-> - Tailscale 経由の通信は Tailscale が暗号化します。LAN 側の画面・API は HTTP です。
-> - ルーターのポート転送や Tailscale Funnel を使ってインターネットへ公開しないでください。
+| 利用範囲 | `.env` の設定例 |
+| --- | --- |
+| すべての IPv4 インターフェース（既定） | `LIVUE_BIND_IP=0.0.0.0` |
+| Livue を起動した端末だけ | `LIVUE_BIND_IP=127.0.0.1` |
+| 指定した LAN アドレスだけ | `LIVUE_BIND_IP=192.168.1.20` |
+| 指定した Tailscale アドレスだけ | `LIVUE_BIND_IP=100.90.80.70` |
 
-## 設定ファイルを生成する
+`0.0.0.0` は待ち受け用の指定です。ブラウザでは `localhost`、`127.0.0.1`、LAN のプライベート IPv4 アドレス、または Tailscale の IPv4 アドレスを使います。標準構成では MagicDNS 名や独自ドメインは使えません。
+
+待ち受け先を変えるときは `docker compose down` で停止し、`.env` を編集して `docker compose up -d` で起動します。ホストのファイアウォールと Tailscale のアクセス制御では、必要な端末から画面用の TCP 18080 と WebRTC 用の UDP 8189 に接続できるようにしてください。待ち受け先の指定だけでは接続元の端末を制限できません。
+
+## 旧構成からの移行
+
+以前の標準構成はローカル接続専用でした。公開範囲を維持する場合は、更新後の起動前に `LIVUE_BIND_IP=127.0.0.1` を設定します。
+
+`compose.lan.yaml` と `scripts/tailnet.py` も引き続き使用できます。標準構成に移行する場合は、先に旧構成を停止します。
+
+- LAN 専用の場合は `docker compose -f compose.yaml -f compose.lan.yaml down` を実行します。LAN のみに限定するには `.env` の `LIVUE_LAN_IP` を `LIVUE_BIND_IP` に変更します。
+- 生成した設定を使っている場合は `docker compose --env-file /dev/null -f compose.remote.json down` を実行します。`.env` に `MIRAKURUN_URL` と必要な設定を記入します。
+
+移行後は `docker compose up -d --build` で更新したアプリをビルドして起動します。
+
+## Tailscale Serve や複数の待ち受けアドレスを使う場合
+
+以下は、Tailscale Serve で HTTPS を使う場合や、LAN と Tailscale の 2 つのアドレスだけで待ち受けたい場合の手順です。Docker Compose 2.24.4 以降と Python 3.9 以降が必要です。別の構成で起動している場合は先に停止してください。
+
+### 設定ファイルを生成する
 
 `scripts/tailnet.py` を使い、公開アドレスを限定した Compose 設定（`compose.remote.json`）を生成します。スクリプトは設定を検証して JSON を出力するだけで、コンテナの起動は行いません。
 
 リポジトリのルートディレクトリで、用途に応じたコマンドを実行してください。受信サーバーの URL は自宅の環境に合わせて書き換えます（`--mirakurun-url` を省略するとテスト映像モードになります）。
 
-### Tailscale だけで視聴する（HTTP）
+#### Tailscale だけで視聴する（従来の HTTP 構成）
 
 ```sh
 TV_IP=$(tailscale ip -4) &&
@@ -28,7 +46,7 @@ python3 scripts/tailnet.py --http-ip "$TV_IP" \
   --mirakurun-url http://192.168.1.10:40772 > compose.remote.json
 ```
 
-### Tailscale と自宅 LAN を併用する
+#### Tailscale と自宅 LAN を併用する
 
 `--lan-ip` に Livue ホストのプライベート IPv4 アドレスを追加します。
 
@@ -54,7 +72,7 @@ python3 scripts/tailnet.py --http-ip "$TV_IP" --lan-ip 192.168.1.20 \
 - 生成した `compose.remote.json` にはホストの絶対パスや IP アドレスが含まれます。Git へのコミットや外部への共有は避けてください。
 - IP アドレスやソースコードの配置場所を変更するときは、稼働中の構成を停止してから `compose.remote.json` を再生成します。
 
-## 起動と停止
+### 起動と停止
 
 `.env` の設定が意図せず混入するのを防ぐため、`--env-file /dev/null` を付けて操作します。
 
@@ -77,7 +95,7 @@ docker compose --env-file /dev/null -f compose.remote.json logs --tail 50 app me
 docker compose --env-file /dev/null -f compose.remote.json down
 ```
 
-## Tailscale Serve（HTTPS）を利用する場合
+### Tailscale Serve（HTTPS）を利用する場合
 
 すでに Tailscale Serve で HTTPS を公開する運用を行っている場合は、`--http-ip` の代わりに `--ip` と `--origin` を指定します（`--lan-ip` を併用することもできます）。`--origin` には `https://<マシン名>.<Tailnet名>.ts.net` の形式で、末尾に `/` を付けずに指定してください。
 
