@@ -11,7 +11,7 @@ compose.yaml compose.ipv6.yaml compose.lan.yaml go.mod mediamtx.yml
 cmd/livue/cleanup.go cmd/livue/cleanup_test.go cmd/livue/lan_test.go
 cmd/livue/main.go cmd/livue/main_test.go cmd/livue/origin.go
 cmd/livue/origin_test.go cmd/livue/source.go cmd/livue/source_test.go cmd/livue/whep.go
-docs/compatibility.md docs/lan.md docs/images/player.png docs/images/settings.png
+docs/architecture.md docs/compatibility.md docs/lan.md docs/images/player.png docs/images/settings.png
 scripts/release.py scripts/tailnet.py scripts/test_tailnet.py
 ui/.gitignore ui/LICENSE.tailwindcss ui/input.css ui/package.json ui/package-lock.json
 ui/LICENSE.shadcn-vue ui/index.html ui/vite.config.js

@@ -154,7 +154,7 @@ var profiles = map[string]struct {
 	"1080p": {1920, 1080},
 }
 
-// Low-latency encoder measurements and selection criteria: docs/playback.md.
+// Recommended video bitrates per resolution and codec (documented in README.md).
 var recommendedKbps = map[string]map[string]int{
 	"540p":  {"h264": 1300, "h265": 1000, "av1": 1000},
 	"720p":  {"h264": 2300, "h265": 1700, "av1": 1800},
