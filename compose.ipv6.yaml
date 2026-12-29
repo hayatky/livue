@@ -1,0 +1,6 @@
+services:
+  media:
+    environment:
+      MTX_WEBRTCADDITIONALHOSTS: "127.0.0.1,::1"
+    ports:
+      - "[::1]:${LIVUE_WEBRTC_PORT:-8189}:${LIVUE_WEBRTC_PORT:-8189}/udp"

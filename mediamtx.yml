@@ -1,0 +1,13 @@
+logLevel: error
+api: yes
+apiAddress: 127.0.0.1:9997
+rtspAddress: 127.0.0.1:8554
+rtspTransports: [tcp]
+rtmp: no
+hls: no
+srt: no
+webrtcAddress: 127.0.0.1:8889
+webrtcIPsFromInterfaces: no
+webrtcAdditionalHosts: [127.0.0.1]
+paths:
+  all_others:

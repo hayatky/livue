@@ -1,0 +1,14 @@
+.env
+.env.*
+!.env.example
+*.local
+*.log
+.DS_Store
+__pycache__/
+*.pyc
+node_modules/
+dist/
+/livue
+/tsprobe
+/compose.json
+/compose.*.json

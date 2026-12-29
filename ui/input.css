@@ -1,0 +1,103 @@
+@import "tailwindcss" source(none);
+@source "./index.html";
+@source "./src";
+
+:root { color-scheme: dark; --pad: clamp(16px, 2.4vw, 40px) }
+.viewport {
+  margin: auto;
+  max-width: 1760px;
+  padding: max(var(--pad),env(safe-area-inset-top)) max(var(--pad),env(safe-area-inset-right))
+    max(24px,env(safe-area-inset-bottom)) max(var(--pad),env(safe-area-inset-left));
+}
+button, label { touch-action: manipulation; cursor: pointer }
+button:disabled { opacity: .4; cursor: default }
+button:focus-visible, label:has(:focus-visible) { outline: 2px solid white; outline-offset: -2px }
+.player { @apply overflow-hidden rounded-xl bg-[#15171c] ring-1 ring-white/10 }
+#controls { container-type: inline-size }
+#controls svg { @apply size-5 shrink-0 fill-none stroke-current; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round }
+#controls #configure { @apply w-auto bg-white/5 px-3 text-xs font-semibold tabular-nums hover:bg-white/12 }
+#controls #sound { @apply w-auto px-2 text-zinc-100 }
+#controls [aria-pressed=true] { @apply bg-sky-300/15 text-sky-300 }
+@container (width < 530px) {
+  #sound span { display:none }
+  #controls #sound { width:44px; padding:0 }
+}
+@container (width < 420px) {
+  #summary { display:none }
+  #controls #configure { width:44px; padding:0 }
+}
+@container (width < 320px) {
+  #controls button, #controls #sound, #controls #configure { width: 38px }
+}
+#state.live { @apply inline-flex items-center gap-1.5 text-sky-300 }
+#state.live::before { content:""; @apply size-1.5 rounded-full bg-current }
+#channels { grid-template-columns: repeat(auto-fit,minmax(min(100%,270px),1fr)); scrollbar-width: thin; scrollbar-color:#373a45 transparent }
+#channels button { @apply flex min-h-16 min-w-0 items-center gap-3 rounded-lg px-3 py-3 text-left transition-colors hover:bg-white/5 }
+#channels b { @apply grid size-8 shrink-0 place-items-center rounded-md bg-white/5 text-sm font-semibold text-zinc-300 tabular-nums }
+#channels span { @apply min-w-0 text-sm font-semibold wrap-anywhere }
+#channels small { @apply mt-1 block truncate text-[13px] font-normal text-zinc-400 }
+#channels [aria-current=true] { @apply bg-sky-300/12 text-sky-200 }
+#channels [aria-current=true] b { @apply bg-sky-300 text-sky-950 }
+#channels [aria-current=true] small { @apply text-sky-100/80 }
+#channels [aria-current=true] i { @apply ml-auto h-3.5 w-3 shrink-0 bg-sky-300; clip-path:polygon(0 30%,20% 30%,20% 100%,40% 100%,40% 0,60% 0,60% 100%,80% 100%,80% 45%,100% 45%,100% 100%,0 100%) }
+#notice { @apply absolute top-4 left-1/2 w-max max-w-[90%] -translate-x-1/2 rounded-lg bg-black/80 px-4 py-2 text-sm }
+#overlay.busy::before { content:""; @apply size-7 rounded-full border-2 border-white/20 border-t-sky-300 motion-safe:animate-spin }
+legend { @apply mb-2 text-sm font-medium text-zinc-300 }
+.segments { @apply grid grid-cols-3 gap-1 rounded-xl bg-black/30 p-1 }
+.segments label { @apply grid min-h-11 place-items-center rounded-lg text-sm font-semibold text-zinc-400 hover:text-white has-checked:bg-[#343943] has-checked:text-white has-checked:shadow-sm }
+.segments input { @apply sr-only }
+.rail-title { @apply mb-2 pb-2 }
+#channels button { position: relative }
+#channels button:not([aria-current=true]) + button:not([aria-current=true])::before {
+  content: ""; position: absolute; inset: 0 12px auto 56px; height: 1px; background: #ffffff0e;
+}
+#controls #configure { margin-right: 8px }
+#period:not(:empty) { border-left: 1px solid #ffffff30; padding-left: 12px }
+#nextTime { flex: none }
+#settings { --gutter: clamp(16px, 5vw, 26px); max-height: calc(100dvh - 24px); overscroll-behavior: contain }
+#title { padding: 20px var(--gutter) 0 }
+.preferences { display:grid; gap:22px; padding:22px var(--gutter) 24px }
+.preferences fieldset { min-width:0 }
+.actions { padding:16px var(--gutter); border-top:1px solid #ffffff12 }
+#bitrate {
+  display:block; width:100%; height:44px; appearance:none; cursor:pointer; touch-action:pan-y;
+  background:linear-gradient(to right,#7dd3fc var(--fill),#444954 var(--fill)) center / calc(100% - 20px) 4px no-repeat;
+}
+#bitrate::-webkit-slider-thumb { appearance:none; width:20px; height:20px; border-radius:50%; background:#7dd3fc; box-shadow:0 1px 6px #0006 }
+#bitrate::-moz-range-thumb { width:20px; height:20px; border-radius:50%; background:#7dd3fc; border:none }
+.ticks { display:flex; justify-content:space-between; margin:-3px 10px 0; font-size:12px; color:#b0b5c0; font-variant-numeric:tabular-nums }
+.ticks span { display:flex; justify-content:center; width:0; white-space:nowrap }
+@media (min-width: 900px), (orientation: landscape) and (min-width: 680px) {
+  .viewport:not(.wide) nav { @apply rounded-xl bg-[#14161b] ring-1 ring-white/8; padding: 0 8px 8px }
+  .viewport:not(.wide) .rail-title { height:48px; margin:0; padding:0 12px }
+  main { grid-template-columns: minmax(0,1fr) clamp(240px,27vw,368px) }
+  #channels { grid-template-columns: minmax(0,1fr); max-height: calc(100dvh - 2 * var(--pad) - 56px); overflow: auto }
+}
+@media (max-width: 599px) {
+  .viewport { padding-top:env(safe-area-inset-top) }
+  nav { padding-top:20px; border-top:1px solid #ffffff16 }
+  #channels { margin-inline:-8px }
+  #channels button { padding-inline:8px }
+  .viewport:not(.wide) #wide { display:none }
+  .player { margin-inline:calc(-1 * var(--pad)); border-radius:0 }
+}
+@media (orientation:landscape) and (max-height:550px) {
+  .viewport { padding-top:env(safe-area-inset-top) }
+  #screen { width:100%; max-height:calc(100dvh - 56px - env(safe-area-inset-bottom)) }
+}
+.viewport.wide { max-width:none; padding-inline:0; padding-top:env(safe-area-inset-top) }
+.wide main { grid-template-columns:minmax(0,1fr) }
+.wide .player { margin:0; border-radius:0 }
+.wide #screen { max-height:none }
+.wide :is(#info,nav) { padding-inline:var(--pad) }
+.wide #channels { grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr)); max-height:none }
+body:has(.viewport.window) { overflow:hidden }
+.window :is(nav,#info,#wide) { display:none }
+.window #screen { position:fixed; inset:0; aspect-ratio:auto; max-height:none }
+.window #controls {
+  position:fixed; inset:auto 0 0; padding-block:24px max(8px,env(safe-area-inset-bottom));
+  background:linear-gradient(transparent,#000e);
+}
+:is(.window,.wide) #controls { padding-inline:max(8px,env(safe-area-inset-left)) max(8px,env(safe-area-inset-right)) }
+.window.idle #controls:not(:has(:focus-visible)) { opacity:0; pointer-events:none }
+.window.idle video { cursor:none }

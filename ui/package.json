@@ -1,0 +1,22 @@
+{
+  "name": "livue-ui",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "test": "node --test tests/player.test.mjs && vitest run tests/app.test.mjs"
+  },
+  "dependencies": {
+    "vue": "^3.5.48",
+    "reka-ui": "^2.0.0",
+    "class-variance-authority": "^0.7.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "4.3.5",
+    "@vitejs/plugin-vue": "^6.1.2",
+    "tailwindcss": "4.3.5",
+    "vite": "^8.4.6",
+    "vitest": "^4",
+    "jsdom": "^27"
+  }
+}

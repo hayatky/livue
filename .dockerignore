@@ -1,0 +1,13 @@
+*
+!go.mod
+!cmd/
+cmd/*
+!cmd/livue/
+!ui/
+ui/*
+!ui/package*.json
+!ui/input.css
+!ui/index.html
+!ui/vite.config.js
+!ui/src/
+!ui/LICENSE.*

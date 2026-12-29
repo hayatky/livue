@@ -1,0 +1,44 @@
+name: CI
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+          cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Go
+        run: |
+          go vet ./...
+          go test -race ./...
+      - name: Web UI
+        run: |
+          npm --prefix ui ci
+          npm --prefix ui test
+          npm --prefix ui run build
+      - name: Compose configurations
+        run: |
+          docker compose version
+          docker compose config -q
+          docker compose -f compose.yaml -f compose.ipv6.yaml config -q
+          python3 -B scripts/test_tailnet.py
+      - name: Start without a tuner
+        run: |
+          docker compose up -d --build
+          curl -fsS --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:18080/api/channels | jq -e 'length == 2'
+          curl -fsS http://127.0.0.1:18080/ | grep -F "<title>Livue</title>"
+          url=http://127.0.0.1:18080/api/sessions
+          id=$(curl -fsS -H 'Content-Type: application/json' -d '{"serviceId":1}' "$url" | jq -er .id)
+          curl -fsS "$url/$id?wait=ready" | jq -e '.state == "ready"'
+          curl -fsS -X DELETE "$url/$id"
+      - if: always()
+        run: docker compose down
