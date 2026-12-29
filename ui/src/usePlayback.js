@@ -2,7 +2,7 @@ import { onBeforeUnmount, onMounted, reactive, ref, shallowRef } from 'vue'
 import { Player, request, playStream } from './player.js'
 import { codecs, rates, resolutions, save, savedChannel, savedSettings, saveSettings } from './preferences.js'
 
-export function usePlayback(video) {
+export function usePlayback(video, audio) {
   const channels = shallowRef([])
   const selected = shallowRef(null)
   const recommended = shallowRef(null)
@@ -76,6 +76,7 @@ export function usePlayback(video) {
     clearTimeout(retryTimer)
     notice.value = ''
     resume = false
+    audio.detach()
     player?.close(leaving)
     player = null
     video.value.srcObject = null
@@ -180,7 +181,7 @@ export function usePlayback(video) {
         return
       }
       failed(error)
-    }, { quality, codec, bitrateKbps })
+    }, { quality, codec, bitrateKbps, onAudio: audio.attach })
   }
 
   function stop() {

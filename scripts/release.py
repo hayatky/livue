@@ -15,7 +15,7 @@ docs/architecture.md docs/compatibility.md docs/lan.md docs/images/player.png do
 scripts/release.py scripts/tailnet.py scripts/test_tailnet.py
 ui/.gitignore ui/LICENSE.tailwindcss ui/input.css ui/package.json ui/package-lock.json
 ui/LICENSE.shadcn-vue ui/index.html ui/vite.config.js
-ui/src/main.js ui/src/App.vue ui/src/player.js ui/src/preferences.js ui/src/usePlayback.js
+ui/src/main.js ui/src/App.vue ui/src/player.js ui/src/preferences.js ui/src/usePlayback.js ui/src/useAudioBoost.js
 ui/src/components/Button.vue ui/src/components/ChannelList.vue ui/src/components/PlaybackSettings.vue
 ui/tests/app.test.mjs ui/tests/player.test.mjs
 """.split()

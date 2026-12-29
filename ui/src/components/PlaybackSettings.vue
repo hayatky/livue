@@ -1,19 +1,21 @@
 <script setup>
 import { computed, nextTick, ref } from 'vue'
-import { codecs, rates, resolutions } from '../preferences.js'
+import { boostLevels, codecs, rates, resolutions } from '../preferences.js'
 import Button from './Button.vue'
 
-const props = defineProps({ preferences: Object, recommended: Object })
+const props = defineProps({ preferences: Object, recommended: Object, boost: Number, supported: Boolean, boostError: Boolean })
 const emit = defineEmits(['apply'])
 const dialog = ref(null)
 const quality = ref('720p')
 const codec = ref('h264')
+const boost = ref(0)
 const index = ref(0)
 const rate = computed(() => rates[index.value] || props.recommended[quality.value][codec.value])
 const label = computed(() => (index.value ? '' : '推奨 · ') + rate.value / 1000 + ' Mbps')
 const usage = computed(() => ((rate.value + 96) * 0.00045).toFixed(2))
 
 function open() {
+  boost.value = props.boost
   quality.value = props.preferences.quality
   codec.value = props.preferences.codec
   index.value = rates.indexOf(props.preferences.bitrateKbps)
@@ -21,7 +23,7 @@ function open() {
 }
 function submit() {
   dialog.value.close()
-  emit('apply', { quality: quality.value, codec: codec.value, bitrateKbps: rates[index.value] })
+  emit('apply', { quality: quality.value, codec: codec.value, bitrateKbps: rates[index.value] }, boost.value)
 }
 defineExpose({ open, isOpen: () => dialog.value.open })
 </script>
@@ -60,6 +62,16 @@ defineExpose({ open, isOpen: () => dialog.value.open })
           </div>
           <p id="usage" class="mt-4 text-xs text-zinc-400 tabular-nums">音声込みで約 {{ usage }} GB / 時間</p>
         </div>
+        <fieldset>
+          <legend>音量ブースト</legend>
+          <div v-if="supported" class="segments">
+            <label v-for="db in boostLevels" :key="db">
+              <input v-model="boost" type="radio" name="boost" :value="db">{{ db ? '+' + db + ' dB' : 'オフ' }}
+            </label>
+          </div>
+          <p v-if="!supported" class="text-xs text-zinc-400">このブラウザでは利用できません。</p>
+          <p v-else-if="boostError" role="alert" class="mt-2 text-xs text-amber-300">ブーストを開始できなかったため、通常の音量で再生します。</p>
+        </fieldset>
       </div>
       <div class="actions grid grid-cols-2 gap-3">
         <Button id="cancel" variant="secondary" @click="dialog.close()" type="button">キャンセル</Button>

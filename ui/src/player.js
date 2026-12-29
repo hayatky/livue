@@ -121,8 +121,9 @@ async function releaseSession(operation) {
 }
 
 export class Player {
-  constructor(serviceId, onStream, onError, { quality, codec, bitrateKbps } = {}) {
+  constructor(serviceId, onStream, onError, { quality, codec, bitrateKbps, onAudio } = {}) {
     this.onStream = onStream
+    this.onAudio = onAudio
     this.onError = onError
     this.controller = new AbortController()
     this.signal = this.controller.signal
@@ -195,6 +196,7 @@ export class Player {
       if (signal.aborted) return
       stream.addTrack(track)
       track.onended = () => this.fail(new Error('Track ended'))
+      if (track.kind === 'audio') this.onAudio?.(stream, track)
       if (track.kind === 'video') this.onStream(stream)
     }
     pc.oniceconnectionstatechange = () => {

@@ -111,10 +111,11 @@ Vue 3 + Tailwind CSS v4 + Reka UI / shadcn-vue を Vite で単一ビルドし、
 | --- | --- |
 | `App.vue` | 視聴画面レイアウト、操作バー（音声・停止・設定・横幅いっぱい・ブラウザ内全画面・PiP・全画面）、番組情報表示 |
 | `usePlayback.js` | 局一覧の取得と 60 秒ごとの定期更新、選局・再接続（指数バックオフ最大 3 回）、同時視聴時の自動追従、H.265/AV1 失敗時の H.264 切り替え案内、Performance API 計測マーク |
+| `useAudioBoost.js` | Web Audio API で受信した音声をブラウザ内で増幅し、ピークを抑えて再生する。音量の変更時に視聴セッションを作り直す必要はない |
 | `player.js` | セッション所有権の直列化キュー（`ownership`）、`Idempotency-Key` を使ったセッション作成・未解決セッションの回収、WebRTC 接続（WebKit 向け ICE 収集対策 `gather`）、自動再生ブロック時の手動再生復帰（`playStream`） |
-| `preferences.js` | 解像度・コーデック・ビットレート選択肢の定義、`localStorage` への保存・読み込み |
+| `preferences.js` | 解像度・コーデック・ビットレート・音量ブーストの選択肢の定義、`localStorage` への保存・読み込み |
 | `components/ChannelList.vue` | リモコン番号・局名・現在番組のチャンネル一覧 UI |
-| `components/PlaybackSettings.vue` | 解像度・コーデック・ビットレート・通信量目安の設定モーダル |
+| `components/PlaybackSettings.vue` | 解像度・コーデック・ビットレート・音量ブーストの設定と通信量の目安の表示 |
 | `components/Button.vue` | shadcn-vue ベースの汎用ボタンコンポーネント |
 
 ### 運用・配布スクリプト（`scripts/` とルート設定）

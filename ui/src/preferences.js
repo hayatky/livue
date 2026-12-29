@@ -32,3 +32,10 @@ export function savedSettings() {
 export function saveSettings(settings) {
   save('playback', JSON.stringify(settings))
 }
+
+export const boostLevels = [0, 6, 12]
+
+export function savedBoost() {
+  const db = Number(read('boost'))
+  return boostLevels.includes(db) ? db : 0
+}

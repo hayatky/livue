@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useAudioBoost } from './useAudioBoost.js'
 import { usePlayback } from './usePlayback.js'
 import { codecs } from './preferences.js'
 import Button from './components/Button.vue'
@@ -9,7 +10,9 @@ import ChannelList from './components/ChannelList.vue'
 const video = ref(null)
 const screen = ref(null)
 const settings = ref(null)
-const { active, playing, channels, selected, recommended, preferences, status, notice, select, apply, stop } = usePlayback(video)
+const audio = useAudioBoost()
+const { boost, error: boostError } = audio
+const { active, playing, channels, selected, recommended, preferences, status, notice, select, apply, stop } = usePlayback(video, audio)
 
 const time = new Intl.DateTimeFormat('ja-JP', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Tokyo' })
 const period = computed(() => {
@@ -33,10 +36,22 @@ function reveal() {
 watch([expanded, playing], reveal)
 watch(wide, () => screen.value.scrollIntoView(), { flush: 'post' })
 
+function applySettings(settings, db) {
+  if (db !== boost.value || boostError.value) audio.setBoost(db)
+  apply(settings)
+}
+
 function toggleSound() {
   const el = video.value
+  if (el.muted) audio.enable()
   muted.value = el.muted = !el.muted
   el.play().catch(() => {})
+}
+
+function volumeChanged(event) {
+  const el = event.target
+  if (muted.value && !el.muted) audio.enable()
+  muted.value = el.muted
 }
 
 async function fullscreen() {
@@ -82,7 +97,7 @@ onBeforeUnmount(() => {
       <section class="min-w-0" aria-label="視聴画面">
         <div class="player">
           <div id="screen" ref="screen" class="relative aspect-video overflow-hidden bg-black">
-            <video ref="video" @volumechange="muted = $event.target.muted" @webkitendfullscreen="$event.target.controls = false" class="block size-full object-contain" autoplay muted playsinline></video>
+            <video ref="video" @volumechange="volumeChanged" @webkitendfullscreen="$event.target.controls = false" class="block size-full object-contain" autoplay muted playsinline></video>
             <span id="notice" role="status" :hidden="!notice">{{ notice }}</span>
             <div id="overlay" :hidden="!status.message" :class="{ busy: !status.run }" class="absolute inset-0 grid place-content-center justify-items-center gap-4 bg-zinc-950 p-3 text-center text-sm text-zinc-300">
               <span id="message" role="status">{{ status.message }}</span>
@@ -90,7 +105,7 @@ onBeforeUnmount(() => {
             </div>
           </div>
           <div id="controls" class="flex items-center gap-1 px-2 py-1.5">
-            <Button variant="control" id="sound" :aria-label="soundLabel" :disabled="!playing" @click="toggleSound"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3z"/><path id="waves" :d="muted ? 'm16 10 5 5m0-5-5 5' : 'M16 8q4 4 0 8m3-11q7 7 0 14'"/></svg><span>{{ soundLabel }}</span></Button>
+            <Button variant="control" id="sound" :aria-label="soundLabel" :disabled="!playing" @click="toggleSound"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3z"/><path id="waves" :d="muted ? 'm16 10 5 5m0-5-5 5' : 'M16 8q4 4 0 8m3-11q7 7 0 14'"/></svg><span>{{ soundLabel }}<b v-if="boost" class="ml-2 text-xs text-sky-300">+{{ boost }} dB</b></span></Button>
             <Button variant="control" id="stop" title="停止" class="mr-auto" aria-label="停止" :disabled="!active" @click="stop"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1" fill="currentColor"/></svg></Button>
             <Button variant="control" id="configure" title="再生設定" aria-label="再生設定" aria-haspopup="dialog" :disabled="!recommended" @click="settings.open()">
               <svg viewBox="0 0 24 24"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2.5"/><circle cx="15" cy="17" r="2.5"/></svg>
@@ -119,6 +134,7 @@ onBeforeUnmount(() => {
       <ChannelList :channels="channels" :selected="selected" @select="select" />
     </main>
     <PlaybackSettings v-if="recommended" ref="settings" :preferences="preferences"
-                      :recommended="recommended" @apply="apply" />
+                      :recommended="recommended" :boost="boost" :supported="audio.supported"
+                      :boost-error="boostError" @apply="applySettings" />
   </div>
 </template>

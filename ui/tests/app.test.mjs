@@ -21,7 +21,7 @@ async function launch(t, { creates = [], whep = [], storage = new Map() }) {
   vi.stubGlobal('performance', performance)
   vi.stubGlobal('localStorage', { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) })
   vi.stubGlobal('RTCPeerConnection', Peer)
-  vi.stubGlobal('MediaStream', class { addTrack() {} })
+  vi.stubGlobal('MediaStream', class {    constructor(tracks = []) { this.tracks = tracks }    addTrack(track) { this.tracks.push(track) }    removeTrack(track) { this.tracks = this.tracks.filter(item => item !== track) }  })
   document.body.innerHTML = '<div id="app"></div>'
   const $ = selector => document.querySelector(selector)
   const proto = HTMLVideoElement.prototype
@@ -370,4 +370,77 @@ test('Livue values win over previous settings', async t => {
   const { requests, qualities, codecs, rates } = await launch(t, { storage })
   assert.equal(requests[0], 'create 1 201')
   assert.deepEqual([qualities, codecs, rates], [['720p'], ['h264'], [0]])
+})
+
+function mockAudio(t, fail = false) {
+  vi.stubGlobal('Audio', class { async play() {} })
+  const curves = [], outputs = []
+  vi.spyOn(Peer.prototype, 'setRemoteDescription').mockImplementation(async function () {
+    this.ontrack({ track: { kind: 'video' } })
+    this.ontrack({ track: { kind: 'audio', original: true } })
+  })
+  t.onTestFinished(() => vi.restoreAllMocks())
+  vi.stubGlobal('AudioContext', class {
+    state = 'running'
+    createMediaStreamSource() {
+      if (fail) throw new Error('Audio processing unavailable')
+      return { connect: node => node, disconnect() {} }
+    }
+    createWaveShaper() {
+      return { set curve(value) { curves.push(value) }, connect() {}, disconnect() {} }
+    }
+    createMediaStreamDestination() {
+      const track = { kind: 'audio', stop: vi.fn() }
+      outputs.push(track)
+      return { stream: { getAudioTracks: () => [track] } }
+    }
+    async close() {}
+  })
+  return { curves, outputs }
+}
+
+test('audio boost changes locally, limits peaks and follows channel switches', async t => {
+  const { curves, outputs } = mockAudio(t)
+  const storage = new Map()
+  const { $, change, requests } = await launch(t, { storage })
+  function selectBoost(db) {
+    $('#configure').click()
+    change('boost', db)
+    $('#options').dispatchEvent(new Event('submit', { cancelable: true }))
+  }
+  const tracks = () => $('video').srcObject.tracks.filter(track => track.kind === 'audio')
+  const original = tracks()[0]
+  selectBoost(6)
+  assert.equal($('video').muted, true)
+  $('#sound').click()
+  selectBoost(12)
+  assert.deepEqual(tracks(), [outputs[0]])
+  assert.deepEqual(requests, ['create 1 201', 'WHEP 201'])
+  assert.equal(storage.get('livue.boost'), '12')
+  for (const db of [6, 12]) {
+    const curve = curves.find(c => Math.abs(c[(c.length - 1) * 9 / 16] - 0.125 * 10 ** (db / 20)) < 0.0001)
+    assert.ok(curve)
+    assert.ok(Math.max(...curve) <= 1 && Math.min(...curve) >= -1)
+  }
+  selectBoost(0)
+  assert.deepEqual(tracks(), [original])
+  assert.equal(outputs[0].stop.mock.calls.length, 1)
+  selectBoost(6)
+  $('#channels').children[1].click()
+  await settle()
+  assert.equal(outputs[1].stop.mock.calls.length, 1)
+  assert.deepEqual(tracks(), [outputs[2]])
+  assert.equal($('video').muted, false)
+})
+
+test('saved boost waits for unmute and keeps normal audio if processing fails', async t => {
+  mockAudio(t, true)
+  const { $ } = await launch(t, { storage: new Map([['livue.boost', '6']]) })
+  assert.match($('#sound').textContent, /\+6 dB/)
+  $('#sound').click()
+  await nextTick()
+  assert.equal($('video').muted, false)
+  assert.ok($('video').srcObject.tracks.some(track => track.original))
+  assert.doesNotMatch($('#sound').textContent, /dB/)
+  assert.ok($('#settings [role=alert]'))
 })
