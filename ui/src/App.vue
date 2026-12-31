@@ -10,7 +10,7 @@ import ChannelList from './components/ChannelList.vue'
 const video = ref(null)
 const screen = ref(null)
 const settings = ref(null)
-const audio = useAudioBoost()
+const audio = useAudioBoost(video)
 const { boost, error: boostError } = audio
 const { active, playing, channels, selected, recommended, preferences, status, notice, select, apply, stop } = usePlayback(video, audio)
 
@@ -43,13 +43,31 @@ function applySettings(settings, db) {
 
 function toggleSound() {
   const el = video.value
-  if (el.muted) audio.enable()
-  muted.value = el.muted = !el.muted
+  muted.value = !muted.value
+  if (audio.direct) audio.setMuted(muted.value)
+  else {
+    if (!muted.value) audio.enable()
+    el.muted = muted.value
+  }
   el.play().catch(() => {})
 }
 
 function volumeChanged(event) {
   const el = event.target
+  if (audio.direct) {
+    if (audio.active()) {
+      if (!el.muted) el.muted = true
+      audio.sync()
+      return
+    }
+    if (el.muted !== muted.value) {
+      muted.value = el.muted
+      audio.setMuted(el.muted)
+    } else {
+      audio.sync()
+    }
+    return
+  }
   if (muted.value && !el.muted) audio.enable()
   muted.value = el.muted
 }
@@ -97,7 +115,7 @@ onBeforeUnmount(() => {
       <section class="min-w-0" aria-label="視聴画面">
         <div class="player">
           <div id="screen" ref="screen" class="relative aspect-video overflow-hidden bg-black">
-            <video ref="video" @volumechange="volumeChanged" @webkitendfullscreen="$event.target.controls = false" class="block size-full object-contain" autoplay muted playsinline></video>
+            <video ref="video" @volumechange="volumeChanged" @play="audio.setPaused(false)" @playing="audio.setPaused(false)" @pause="audio.setPaused(true)" @webkitendfullscreen="$event.target.controls = false" class="block size-full object-contain" autoplay muted playsinline></video>
             <span id="notice" role="status" :hidden="!notice">{{ notice }}</span>
             <div id="overlay" :hidden="!status.message" :class="{ busy: !status.run }" class="absolute inset-0 grid place-content-center justify-items-center gap-4 bg-zinc-950 p-3 text-center text-sm text-zinc-300">
               <span id="message" role="status">{{ status.message }}</span>

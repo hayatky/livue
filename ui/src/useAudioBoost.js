@@ -11,25 +11,64 @@ function boostCurve(db) {
   })
 }
 
-export function useAudioBoost() {
+// WebKit (Safari and iOS/iPadOS browsers) can fail to unmute or crash the web
+// process when a MediaStreamAudioDestinationNode track is swapped into a
+// playing WebRTC video stream. Route WebKit directly to context.destination.
+function isWebKit() {
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent ?? '' : ''
+  return /AppleWebKit\//.test(ua) &&
+    !/\b(Chrome|Chromium|Edg|OPR|Android|jsdom)\b/.test(ua) &&
+    /(Safari\/|CriOS\/|FxiOS\/|EdgiOS\/|iPhone|iPad|iPod)/.test(ua)
+}
+
+export function useAudioBoost(video = null) {
+  const direct = isWebKit()
   const supported = typeof AudioContext !== 'undefined' &&
-    !!AudioContext.prototype.createMediaStreamSource && !!AudioContext.prototype.createMediaStreamDestination
+    !!AudioContext.prototype.createMediaStreamSource &&
+    (direct || !!AudioContext.prototype.createMediaStreamDestination)
   const boost = ref(supported ? savedBoost() : 0)
   const error = ref(false)
-  let context, stream, original, source, shaper, output, sink
+  let context, stream, original, input, source, shaper, gain, destination, output, sink
+  let appliedDb = 0
+  let userMuted = true
+  let paused = false
 
-  // Keep playback on the video element so native mute, pause and volume still work.
+  function directActive() {
+    return direct && !userMuted && !!(source && gain && context?.state === 'running')
+  }
+
+  function syncDirect() {
+    if (!direct) return
+    const el = video?.value
+    const active = directActive()
+    if (gain) {
+      gain.gain.value = active && !paused ? (el?.volume ?? 1) : 0
+    }
+    if (el) {
+      const wantMuted = active ? true : userMuted
+      if (el.muted !== wantMuted) el.muted = wantMuted
+    }
+  }
+
+  // Keep playback on the video element when track swapping is reliable so native
+  // mute, pause and volume still work. On WebKit, keep the stream untouched.
   function disconnect(restore = true) {
     if (output) {
       stream.removeTrack(output)
       if (restore) stream.addTrack(original)
-      output.stop()
     }
-    if (sink) sink.srcObject = null
-    sink = null
     source?.disconnect()
     shaper?.disconnect()
-    source = shaper = output = null
+    gain?.disconnect()
+    destination?.disconnect()
+    if (output) output.stop()
+    if (sink) {
+      sink.pause?.()
+      sink.srcObject = null
+    }
+    input = source = shaper = gain = destination = output = sink = null
+    appliedDb = 0
+    if (restore) syncDirect()
   }
 
   function closeContext() {
@@ -44,16 +83,34 @@ export function useAudioBoost() {
     closeContext()
     boost.value = 0
     error.value = true
+    if (direct && !userMuted) video?.value?.play?.().catch(() => {})
   }
 
   function update() {
-    if (!boost.value || !original || context?.state !== 'running') return
+    if (!boost.value || !original || context?.state !== 'running') {
+      syncDirect()
+      return
+    }
     try {
       if (shaper) {
-        shaper.curve = boostCurve(boost.value)
+        if (appliedDb !== boost.value) {
+          shaper.curve = boostCurve(boost.value)
+          appliedDb = boost.value
+        }
+        syncDirect()
         return
       }
-      const input = new MediaStream([original])
+      input = new MediaStream([original])
+      source = context.createMediaStreamSource(input)
+      shaper = context.createWaveShaper()
+      shaper.curve = boostCurve(boost.value)
+      appliedDb = boost.value
+      if (direct) {
+        gain = context.createGain()
+        source.connect(shaper).connect(gain).connect(context.destination)
+        syncDirect()
+        return
+      }
       // Chromium stops decoding remote WebRTC audio without a playing media element.
       sink = new Audio()
       sink.muted = true
@@ -62,10 +119,7 @@ export function useAudioBoost() {
       sink.play().catch(() => {
         if (sink === playing) fallback()
       })
-      source = context.createMediaStreamSource(input)
-      shaper = context.createWaveShaper()
-      shaper.curve = boostCurve(boost.value)
-      const destination = context.createMediaStreamDestination()
+      destination = context.createMediaStreamDestination()
       source.connect(shaper).connect(destination)
       output = destination.stream.getAudioTracks()[0]
       stream.removeTrack(original)
@@ -76,28 +130,47 @@ export function useAudioBoost() {
   function enable() {
     if (!boost.value) return
     try {
+      if (direct && typeof navigator !== 'undefined' && navigator.audioSession) {
+        try { navigator.audioSession.type = 'playback' } catch {}
+      }
       if (!context) {
         context = new AudioContext()
         context.onstatechange = () => {
           if (context.state === 'running') update()
+          else if (direct) syncDirect()
           else disconnect()
         }
       }
       if (context.state === 'running') update()
       else {
         const pending = context
-        pending.resume().catch(() => {
+        pending.resume().then(() => {
+          if (context === pending && context.state === 'running') update()
+        }).catch(() => {
           if (context === pending) fallback()
         })
       }
     } catch { fallback() }
   }
 
+  function setMuted(value) {
+    userMuted = value
+    if (!value && boost.value) enable()
+    syncDirect()
+  }
+
+  function setPaused(value) {
+    paused = value
+    syncDirect()
+  }
+
   function setBoost(db) {
+    if (!supported) return
     error.value = false
     boost.value = db
-    if (db) enable()
-    else {
+    if (db) {
+      if (!direct || !userMuted) enable()
+    } else {
       disconnect()
       closeContext()
     }
@@ -107,6 +180,7 @@ export function useAudioBoost() {
   function attach(media, track) {
     stream = media
     original = track
+    paused = false
     update()
   }
 
@@ -115,9 +189,26 @@ export function useAudioBoost() {
     stream = original = null
   }
 
+  function resumeVisible() {
+    if (!direct || document.hidden || !boost.value || userMuted || !context || context.state === 'running') return
+    context.resume().then(() => {
+      if (context?.state === 'running') update()
+    }).catch(() => {})
+  }
+  if (direct && typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', resumeVisible)
+  }
+
   onBeforeUnmount(() => {
+    if (direct && typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', resumeVisible)
+    }
     detach()
     closeContext()
   })
-  return { supported, boost, error, enable, setBoost, attach, detach }
+  return {
+    supported, direct, boost, error,
+    active: directActive,
+    enable, setBoost, setMuted, setPaused, sync: syncDirect, attach, detach,
+  }
 }

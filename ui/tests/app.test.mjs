@@ -372,31 +372,57 @@ test('Livue values win over previous settings', async t => {
   assert.deepEqual([qualities, codecs, rates], [['720p'], ['h264'], [0]])
 })
 
-function mockAudio(t, fail = false) {
-  vi.stubGlobal('Audio', class { async play() {} })
-  const curves = [], outputs = []
+function mockAudio(t, { fail = false, initialState = 'running', failResume = false } = {}) {
+  const sinks = []
+  vi.stubGlobal('Audio', class {
+    constructor() { sinks.push(this) }
+    pause() {}
+    async play() {}
+  })
+  const curves = [], outputs = [], gains = [], contexts = [], connectedToDestination = []
   vi.spyOn(Peer.prototype, 'setRemoteDescription').mockImplementation(async function () {
     this.ontrack({ track: { kind: 'video' } })
     this.ontrack({ track: { kind: 'audio', original: true } })
   })
   t.onTestFinished(() => vi.restoreAllMocks())
   vi.stubGlobal('AudioContext', class {
-    state = 'running'
+    state = initialState
+    destination = { kind: 'speaker' }
+    constructor() { contexts.push(this) }
     createMediaStreamSource() {
       if (fail) throw new Error('Audio processing unavailable')
       return { connect: node => node, disconnect() {} }
     }
     createWaveShaper() {
-      return { set curve(value) { curves.push(value) }, connect() {}, disconnect() {} }
+      return { set curve(value) { curves.push(value) }, connect: node => node, disconnect() {} }
+    }
+    createGain() {
+      const node = {
+        gain: { value: 1 },
+        connect: target => {
+          if (target === this.destination) connectedToDestination.push(node)
+          return target
+        },
+        disconnect() {},
+      }
+      gains.push(node)
+      return node
     }
     createMediaStreamDestination() {
       const track = { kind: 'audio', stop: vi.fn() }
       outputs.push(track)
-      return { stream: { getAudioTracks: () => [track] } }
+      return { stream: { getAudioTracks: () => [track] }, disconnect() {} }
     }
-    async close() {}
+    async resume() {
+      if (failResume) throw new Error('Resume blocked')
+      this.state = 'running'
+      this.onstatechange?.()
+    }
+    async close() {
+      this.state = 'closed'
+    }
   })
-  return { curves, outputs }
+  return { curves, outputs, gains, contexts, sinks, connectedToDestination }
 }
 
 test('audio boost changes locally, limits peaks and follows channel switches', async t => {
@@ -434,13 +460,122 @@ test('audio boost changes locally, limits peaks and follows channel switches', a
 })
 
 test('saved boost waits for unmute and keeps normal audio if processing fails', async t => {
-  mockAudio(t, true)
+  mockAudio(t, { fail: true })
   const { $ } = await launch(t, { storage: new Map([['livue.boost', '6']]) })
   assert.match($('#sound').textContent, /\+6 dB/)
   $('#sound').click()
   await nextTick()
   assert.equal($('video').muted, false)
   assert.ok($('video').srcObject.tracks.some(track => track.original))
+  assert.doesNotMatch($('#sound').textContent, /dB/)
+  assert.ok($('#settings [role=alert]'))
+})
+
+for (const [mode, userAgent] of Object.entries({
+  desktop: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15',
+  mobile: 'Mozilla/5.0 (iPad; CPU OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Mobile/15E148 Safari/604.1',
+})) {
+  test('iPad Safari in ' + mode + ' mode boosts directly without mutating the video stream', async t => {
+    const audioSession = { type: 'auto' }
+    vi.stubGlobal('navigator', { userAgent, audioSession })
+    const { curves, outputs, gains, contexts, sinks, connectedToDestination } = mockAudio(t, { initialState: 'suspended' })
+    const storage = new Map()
+    const { $, change, requests } = await launch(t, { storage })
+    function selectBoost(db) {
+      $('#configure').click()
+      change('boost', db)
+      $('#options').dispatchEvent(new Event('submit', { cancelable: true }))
+    }
+    const video = $('video')
+    const original = video.srcObject.tracks.find(track => track.original)
+    assert.ok(original)
+
+    // Selecting boost while muted defers AudioContext startup until unmute.
+    selectBoost(6)
+    assert.equal(contexts.length, 0)
+    assert.equal(video.muted, true)
+
+    // Unmuting resumes AudioContext and routes directly to context.destination.
+    $('#sound').click()
+    await settle()
+    await nextTick()
+    assert.equal(audioSession.type, 'playback')
+    assert.equal(contexts.length, 1)
+    assert.equal(outputs.length, 0)
+    assert.equal(sinks.length, 0)
+    assert.equal(connectedToDestination.length, 1)
+    assert.equal(gains[0].gain.value, 1)
+    assert.equal(video.muted, true)
+    assert.equal($('#sound').getAttribute('aria-label'), '消音')
+    assert.deepEqual(video.srcObject.tracks.filter(track => track.kind === 'audio'), [original])
+
+    // Volumechange from keeping the video element muted does not revert UI state.
+    video.dispatchEvent(new Event('volumechange'))
+    await nextTick()
+    assert.equal($('#sound').getAttribute('aria-label'), '消音')
+    assert.equal(gains[0].gain.value, 1)
+
+    // Pause and play sync with the direct Web Audio gain.
+    video.dispatchEvent(new Event('pause'))
+    assert.equal(gains[0].gain.value, 0)
+    video.dispatchEvent(new Event('play'))
+    assert.equal(gains[0].gain.value, 1)
+
+    // Muting silences via GainNode without disconnecting or swapping tracks.
+    $('#sound').click()
+    await nextTick()
+    assert.equal($('#sound').getAttribute('aria-label'), '音声をオン')
+    assert.equal(gains[0].gain.value, 0)
+    $('#sound').click()
+    await nextTick()
+    assert.equal($('#sound').getAttribute('aria-label'), '消音')
+    assert.equal(gains[0].gain.value, 1)
+
+    // Raising boost updates curve locally without recreating the session.
+    selectBoost(12)
+    assert.equal(curves.length, 2)
+    assert.deepEqual(requests, ['create 1 201', 'WHEP 201'])
+    contexts[0].state = 'interrupted'
+    contexts[0].onstatechange()
+    assert.equal(gains[0].gain.value, 0)
+    assert.equal(video.muted, false)
+    document.dispatchEvent(new Event('visibilitychange'))
+    await settle()
+    assert.equal(contexts[0].state, 'running')
+    assert.equal(gains[0].gain.value, 1)
+    assert.equal(video.muted, true)
+
+    // Channel switch keeps the original audio track untouched and boosts the new track.
+    $('#channels').children[1].click()
+    await settle()
+    assert.equal(outputs.length, 0)
+    assert.equal(sinks.length, 0)
+    assert.equal(gains.at(-1).gain.value, 1)
+    assert.equal(video.muted, true)
+    assert.equal(video.srcObject.tracks.filter(track => track.kind === 'audio').length, 1)
+    assert.equal(video.srcObject.tracks.find(track => track.kind === 'audio').original, true)
+
+    // Turning boost off restores normal playback on the video element.
+    selectBoost(0)
+    assert.equal(video.muted, false)
+    assert.equal($('#sound').getAttribute('aria-label'), '消音')
+    assert.deepEqual(requests.filter(r => r.startsWith('create ')), ['create 1 201', 'create 2 201'])
+  })
+}
+
+test('iPad Safari unmutes with normal audio if resuming saved boost fails', async t => {
+  vi.stubGlobal('navigator', {
+    userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15',
+  })
+  const { outputs, sinks } = mockAudio(t, { initialState: 'suspended', failResume: true })
+  const { $ } = await launch(t, { storage: new Map([['livue.boost', '12']]) })
+  $('#sound').click()
+  await settle()
+  await nextTick()
+  assert.equal(outputs.length, 0)
+  assert.equal(sinks.length, 0)
+  assert.equal($('video').muted, false)
+  assert.equal($('#sound').getAttribute('aria-label'), '消音')
   assert.doesNotMatch($('#sound').textContent, /dB/)
   assert.ok($('#settings [role=alert]'))
 })
